@@ -1,51 +1,35 @@
 #!/usr/bin/env python3
 """ADHD answer format hook for Claude Code (Stop event only).
 
-Checks the reply (last_assistant_message). If it breaks the structure,
-returns decision "block" with the failed checks, so Claude rewrites it.
-Hooks docs: https://code.claude.com/docs/en/hooks
+Request, verbatim:
+  "Claude Code hook. Every Claude reply must start with a bold first line,
+   then short "- " bullets only. No extra content the user did not ask for."
 
-Structure (W3C COGA, https://www.w3.org/TR/coga-usable):
-  1. Line 1: bold answer **...**   (4.4.5 aim at the beginning, 4.4.8 summary)
-  2. Line 2: blank                 (4.4.10 white spacing)
-  3. Then only "- " or "N. " lines (4.4.5 bulleted or numbered lists)
-  4. At most 5 such lines          (4.6.3 "five or less main choices")
-Fenced code blocks (```) are skipped by the check.
+Check: line 1 is **...**, every other non-empty line starts with "- ".
+If not, returns decision "block" so Claude rewrites the reply.
+stop_hook_active (hooks docs) stops a second block, to avoid a loop.
+Hooks docs: https://code.claude.com/docs/en/hooks
 """
 import json
 import re
 import sys
 
-MAX_ITEMS = 5
 BOLD_LINE = re.compile(r"^\*\*[^*].*\*\*$")
-LIST_LINE = re.compile(r"^(- |\d+\. )\S")
+BULLET = re.compile(r"^- \S")
 
 
 def check(text):
-    """Return a list of failed checks. Empty list = structure OK."""
+    """Return a list of failed checks. Empty list = format OK."""
     lines = text.strip().splitlines()
     if not lines:
         return []
     problems = []
     if not BOLD_LINE.match(lines[0].strip()):
-        problems.append("Line 1 must be one bold answer: **...**")
-    if len(lines) > 1 and lines[1].strip():
-        problems.append("Line 2 must be blank.")
-    items = 0
-    in_code = False
-    for n, raw in enumerate(lines[2:], start=3):
+        problems.append("Line 1 must be one bold line: **...**")
+    for n, raw in enumerate(lines[1:], start=2):
         line = raw.strip()
-        if line.startswith("```"):
-            in_code = not in_code
-            continue
-        if in_code or not line:
-            continue
-        if not LIST_LINE.match(line):
-            problems.append(f"Line {n} must start with \"- \" or \"N. \".")
-            continue
-        items += 1
-    if items > MAX_ITEMS:
-        problems.append(f"{items} list lines. Maximum is {MAX_ITEMS}.")
+        if line and not BULLET.match(line):
+            problems.append(f"Line {n} must start with \"- \".")
     return problems
 
 

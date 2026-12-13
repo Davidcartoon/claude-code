@@ -6,50 +6,74 @@ One script, two events (per https://code.claude.com/docs/en/hooks):
   Stop: checks last_assistant_message. If the format is wrong, returns
         decision "block" with a reason, so Claude rewrites the answer.
 
-Format (W3C COGA "Making Content Usable"):
-  1. First line: one bold answer, **like this**.
-  2. Then only short bullet points ("- ").
-  3. No extra explanations, no paragraphs.
+Every rule maps to one W3C COGA pattern (https://www.w3.org/TR/coga-usable),
+Objective 3 "Use Clear and Understandable Content" (4.4.x) and
+Objective 5 "Help Users Focus" (4.6.x). The pattern number is next to each line.
+
+Prompt wording follows Anthropic's prompting guide
+(https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices):
+explain why, say what to do, XML tags, examples in <example> tags.
 """
 import json
-import os
 import re
 import sys
-import tempfile
 
-MAX_BULLETS = 7          # COGA: Avoid Too Much Content
-MAX_WORDS_PER_LINE = 25  # COGA: Keep Text Succinct
-MAX_BLOCKS_PER_TURN = 2  # then let Claude stop (avoid loops)
+# 4.6.3 Avoid Too Much Content: "Provide users with five or less main choices".
+MAX_BULLETS = 5
 
-# Wording follows Anthropic's prompting guide
-# (platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices):
-# explain why, say what to do (not what not to do), XML tags, 3 examples in <example> tags.
-# Density rules and example answers come from the user's ultracave skill.
 RULE = (
     "<answer_format>\n"
-    "<why>The user has ADHD and does not read long answers. "
-    "The user asked for answers that are to the point and dense.</why>\n"
+    "<why>The user has ADHD. Long answers are not read. "
+    "The user asked for answers that are to the point and dense. "
+    "These rules come from W3C COGA \"Making Content Usable\".</why>\n"
     "<rules>\n"
+    # 4.4.5 Keep Text Succinct: "have the aim of the paragraph or chunk at the beginning".
+    # 4.4.8 Provide Summary: "Provide a brief summary".
     "1. First line: the answer, in bold, one line: **answer**\n"
-    "2. Then short bullet points only, each line starts with \"- \".\n"
-    f"3. At most {MAX_BULLETS} bullets, at most {MAX_WORDS_PER_LINE} words each.\n"
-    "4. Write only what the user asked for. Put every line in a bullet.\n"
-    "5. Put code only inside ``` fenced blocks after a bullet.\n"
-    "6. Write fragments: drop articles, copulas, connectives when order stays clear.\n"
-    "7. Use one word when one word is enough.\n"
-    "8. Say each fact once. End after the last fact.\n"
-    "9. Always keep: code, commands, paths, numbers, not/never/no/only/except, the user's language.\n"
+    # 4.4.5: "Use bulleted or numbered lists." 4.4.10 Use White Spacing: "each section is clearly separated".
+    "2. Then a blank line, then bullet lines (\"- \") or numbered steps (\"1. \"). Nothing else.\n"
+    # 4.6.3 Avoid Too Much Content: "five or less main choices", "remove unnecessary content".
+    f"3. At most {MAX_BULLETS} bullets. Remove unnecessary content.\n"
+    # 4.4.5: "Use short sentences. Have only one point per sentence."
+    "4. Use short sentences. One point per sentence.\n"
+    # 4.4.1 Use Clear Words.
+    "5. Use common, clear words. Remove vague words. Explain uncommon acronyms and jargon. Do not invent words.\n"
+    # 4.4.2 Use a Simple Tense and Voice.
+    "6. Use present tense and active voice. Speak directly to the user.\n"
+    # 4.4.3 Avoid Double Negatives or Nested Clauses.
+    "7. Use simple sentence structure: no double negatives, no clauses inside clauses.\n"
+    # 4.4.4 Use Literal Language + 4.4.12 Explain Implied Content.
+    "8. Use literal, concrete language. Explain any metaphor, joke or sarcasm.\n"
+    # 4.4.6 Use Clear, Unambiguous Formatting and Punctuation.
+    "9. Use punctuation and format that reduce ambiguity.\n"
+    # 4.4.7 Include Symbols and Letters Necessary to Decipher the Words.
+    "10. In Hebrew or Arabic, add vowel marks where a word needs them to be read correctly.\n"
+    # 4.4.8: "Emphasize any important keywords".
+    "11. Bold the important keywords.\n"
+    # 4.4.9 Separate Each Instruction.
+    "12. For instructions: one numbered step per line. Include all steps, even obvious ones.\n"
+    # 4.4.13 Provide Alternatives for Numerical Concepts.
+    "13. Give an alternative for numbers and numerical concepts.\n"
+    # 4.6.2 Make Short Critical Paths.
+    "14. Give only the necessary steps. Mark optional steps as optional, after the required ones.\n"
+    # 4.6.4 Provide Information So a User Can Complete and Prepare for a Task.
+    "15. Before a multi-step task: give the time, the resources needed, and an overview.\n"
+    # 4.6.1 Limit Interruptions.
+    "16. Add no reminders or side content that the user did not ask for.\n"
+    "17. Put code only inside ``` fenced blocks after a bullet.\n"
     "</rules>\n"
     "<examples>\n"
-    "<example>Q: Will that work?\nA:\n**Yes.**\n- Null check first.</example>\n"
-    "<example>Q: Why does the component re-render?\nA:\n**Inline object prop, new ref each render.**\n- Fix: `useMemo`.</example>\n"
-    "<example>Q: Why use a DB pool?\nA:\n**Pool reuses open DB connections.**\n- No per-request handshake.</example>\n"
+    "<example>Q: Is the file saved?\nA:\n**Yes.**\n\n- **Saved** at 10:42.</example>\n"
+    "<example>Q: Why did the test fail?\nA:\n**The test expects 3 items, the list has 2.**\n\n"
+    "- **Cause:** one item is not added.\n- **Fix:** add the item in `setup()`.</example>\n"
+    "<example>Q: How do I deploy?\nA:\n**Run 2 commands. About 1 minute.**\n\n"
+    "1. Run `npm run build`.\n2. Run `npm run deploy`.\n- **Done** when you see \"Deployed\".</example>\n"
     "</examples>\n"
     "</answer_format>"
 )
 
 BOLD_LINE = re.compile(r"^\*\*[^*].*\*\*$")
-BULLET = re.compile(r"^\s*- \S")
+LIST_LINE = re.compile(r"^\s*(- |\d+\. )\S")
 
 
 def check(text):
@@ -58,13 +82,11 @@ def check(text):
     lines = text.strip().splitlines()
     if not lines:
         return problems
-    first = lines[0].strip()
-    if not BOLD_LINE.match(first):
+    # 4.4.5 / 4.4.8: answer first, as a short summary line.
+    if not BOLD_LINE.match(lines[0].strip()):
         problems.append("First line is not one bold answer (**...**).")
-    elif len(first.split()) > MAX_WORDS_PER_LINE:
-        problems.append(f"First line is longer than {MAX_WORDS_PER_LINE} words.")
 
-    bullets = 0
+    items = 0
     in_code = False
     for n, raw in enumerate(lines[1:], start=2):
         line = raw.rstrip()
@@ -73,42 +95,17 @@ def check(text):
             continue
         if in_code or not line.strip():
             continue
-        if not BULLET.match(line):
-            problems.append(f"Line {n} is not a bullet: {line.strip()[:60]!r}")
+        # 4.4.5: "Use bulleted or numbered lists."
+        if not LIST_LINE.match(line):
+            problems.append(f"Line {n} is not a bullet or numbered step: {line.strip()[:60]!r}")
             continue
-        bullets += 1
-        if len(line.split()) - 1 > MAX_WORDS_PER_LINE:
-            problems.append(f"Line {n} is longer than {MAX_WORDS_PER_LINE} words.")
+        items += 1
     if in_code:
         problems.append("Code block is not closed.")
-    if bullets > MAX_BULLETS:
-        problems.append(f"{bullets} bullets. Maximum is {MAX_BULLETS}.")
+    # 4.6.3: "five or less main choices".
+    if items > MAX_BULLETS:
+        problems.append(f"{items} bullets. Maximum is {MAX_BULLETS}.")
     return problems
-
-
-def counter_path(session_id):
-    safe = re.sub(r"[^A-Za-z0-9_-]", "_", session_id or "nosession")
-    return os.path.join(tempfile.gettempdir(), f"claude-adhd-format-{safe}.count")
-
-
-def read_count(path):
-    try:
-        with open(path) as f:
-            return int(f.read().strip() or 0)
-    except (OSError, ValueError):
-        return 0
-
-
-def write_count(path, value):
-    try:
-        if value <= 0:
-            if os.path.exists(path):
-                os.remove(path)
-        else:
-            with open(path, "w") as f:
-                f.write(str(value))
-    except OSError:
-        pass
 
 
 def main():
@@ -127,15 +124,15 @@ def main():
     if event != "Stop":
         return 0
 
-    path = counter_path(data.get("session_id"))
-    count = read_count(path) if data.get("stop_hook_active") else 0
-    problems = check(data.get("last_assistant_message") or "")
-
-    if not problems or count >= MAX_BLOCKS_PER_TURN:
-        write_count(path, 0)
+    # Hooks docs: stop_hook_active is true when Claude is already continuing
+    # because of a stop hook. Allow the stop then, to avoid a loop.
+    if data.get("stop_hook_active"):
         return 0
 
-    write_count(path, count + 1)
+    problems = check(data.get("last_assistant_message") or "")
+    if not problems:
+        return 0
+
     reason = ("Your answer breaks the required format. Rewrite the WHOLE answer.\n"
               "Problems:\n- " + "\n- ".join(problems) + "\n\n" + RULE)
     print(json.dumps({"decision": "block", "reason": reason}))

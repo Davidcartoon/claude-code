@@ -21,18 +21,31 @@ MAX_BULLETS = 7          # COGA: Avoid Too Much Content
 MAX_WORDS_PER_LINE = 25  # COGA: Keep Text Succinct
 MAX_BLOCKS_PER_TURN = 2  # then let Claude stop (avoid loops)
 
+# Wording follows Anthropic's prompting guide
+# (platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices):
+# explain why, say what to do (not what not to do), XML tags, 3 examples in <example> tags.
+# Density rules and example answers come from the user's ultracave skill.
 RULE = (
-    "Answer format (mandatory):\n"
+    "<answer_format>\n"
+    "<why>The user has ADHD and does not read long answers. "
+    "The user asked for answers that are to the point and dense.</why>\n"
+    "<rules>\n"
     "1. First line: the answer, in bold, one line: **answer**\n"
     "2. Then short bullet points only, each line starts with \"- \".\n"
     f"3. At most {MAX_BULLETS} bullets, at most {MAX_WORDS_PER_LINE} words each.\n"
-    "4. No paragraphs, no headings, no opinions or explanations that were not asked for.\n"
-    "5. Code is allowed only inside ``` fenced blocks after a bullet.\n"
-    # Density rules from the user's ultracave skill (caveman/skills/ultracave/SKILL.md).
-    "6. Dense: fragments; drop articles, copulas, connectives when order stays clear.\n"
-    "7. One word when one word is enough.\n"
-    "8. Each fact once. No restating, no summary after a list.\n"
-    "9. Never cut: code, commands, paths, numbers, not/never/no/only/except. Keep the user's language."
+    "4. Write only what the user asked for. Put every line in a bullet.\n"
+    "5. Put code only inside ``` fenced blocks after a bullet.\n"
+    "6. Write fragments: drop articles, copulas, connectives when order stays clear.\n"
+    "7. Use one word when one word is enough.\n"
+    "8. Say each fact once. End after the last fact.\n"
+    "9. Always keep: code, commands, paths, numbers, not/never/no/only/except, the user's language.\n"
+    "</rules>\n"
+    "<examples>\n"
+    "<example>Q: Will that work?\nA:\n**Yes.**\n- Null check first.</example>\n"
+    "<example>Q: Why does the component re-render?\nA:\n**Inline object prop, new ref each render.**\n- Fix: `useMemo`.</example>\n"
+    "<example>Q: Why use a DB pool?\nA:\n**Pool reuses open DB connections.**\n- No per-request handshake.</example>\n"
+    "</examples>\n"
+    "</answer_format>"
 )
 
 BOLD_LINE = re.compile(r"^\*\*[^*].*\*\*$")

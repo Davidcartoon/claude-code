@@ -27,7 +27,12 @@ RULE = (
     "2. Then short bullet points only, each line starts with \"- \".\n"
     f"3. At most {MAX_BULLETS} bullets, at most {MAX_WORDS_PER_LINE} words each.\n"
     "4. No paragraphs, no headings, no opinions or explanations that were not asked for.\n"
-    "5. Code is allowed only inside ``` fenced blocks after a bullet."
+    "5. Code is allowed only inside ``` fenced blocks after a bullet.\n"
+    # Density rules from the user's ultracave skill (caveman/skills/ultracave/SKILL.md).
+    "6. Dense: fragments; drop articles, copulas, connectives when order stays clear.\n"
+    "7. One word when one word is enough.\n"
+    "8. Each fact once. No restating, no summary after a list.\n"
+    "9. Never cut: code, commands, paths, numbers, not/never/no/only/except. Keep the user's language."
 )
 
 BOLD_LINE = re.compile(r"^\*\*[^*].*\*\*$")
